@@ -130,11 +130,29 @@
   }
 
   // A form POST succeeded if it answered OK and left the form page (a
-  // validation failure re-renders the form at the same URL). Returns the
-  // Response, or throws with a diagnostic.
-  function checkFormResult(res, formPath, what) {
+  // validation failure re-renders the form at the same URL). Gitea 28's
+  // form-fetch-action forms are an exception: they answer HTTP 200 with
+  // a JSON body {"redirect": "/..."} and the URL does not change, so a
+  // JSON redirect counts as success too (verified: create_issue got
+  // 200 + {"redirect": "/owner/repo/issues/3"} while the issue was
+  // created). On success returns the Response, with `redirectUrl` set
+  // (absolute URL) when the server sent a JSON redirect; otherwise
+  // throws with a diagnostic.
+  async function checkFormResult(res, formPath, what) {
     if (res.url.indexOf('/user/login') !== -1) throw new Error(what + ': not logged in (redirected to login)');
     if (!res.ok) throw new Error(what + ': HTTP ' + res.status + ' at ' + res.url);
+    var ctype = '';
+    try { ctype = res.headers.get('content-type') || ''; } catch (e) { /* no headers */ }
+    if (ctype.indexOf('application/json') !== -1) {
+      try {
+        var data = await res.clone().json();
+        if (data && typeof data.redirect === 'string' && data.redirect.length > 0) {
+          try { res.redirectUrl = new URL(data.redirect, res.url).href; }
+          catch (e2) { res.redirectUrl = data.redirect; }
+          return res;
+        }
+      } catch (e3) { /* not usable JSON: fall through to the URL check */ }
+    }
     if (res.url.indexOf(formPath) !== -1) {
       throw new Error(what + ': form rejected (still on ' + formPath + ' — validation failed?)');
     }
@@ -158,7 +176,7 @@
         retype: args.password,
         _csrf: csrf,
       });
-      checkFormResult(res, '/user/sign_up', 'register_account');
+      await checkFormResult(res, '/user/sign_up', 'register_account');
       return okOut({ username: args.username, created: true });
     } catch (e) {
       return err('ui_failed', 'register_account: ' + e.message);
@@ -182,8 +200,8 @@
       if (args.private) fields.private = 'on';
       if (args.initialize !== false) fields.auto_init = 'on';
       var res = await postForm('/repo/create', fields);
-      checkFormResult(res, '/repo/create', 'create_repository');
-      return okOut({ name: args.name, created: true, url: res.url });
+      await checkFormResult(res, '/repo/create', 'create_repository');
+      return okOut({ name: args.name, created: true, url: res.redirectUrl || res.url });
     } catch (e) {
       return err('ui_failed', 'create_repository: ' + e.message);
     }
@@ -201,8 +219,8 @@
         content: args.body || '',
         _csrf: csrf2,
       });
-      checkFormResult(res2, '/issues/new', 'create_issue');
-      return okOut({ title: args.title, created: true, url: res2.url });
+      await checkFormResult(res2, '/issues/new', 'create_issue');
+      return okOut({ title: args.title, created: true, url: res2.redirectUrl || res2.url });
     } catch (e) {
       return err('ui_failed', 'create_issue: ' + e.message);
     }
@@ -219,7 +237,7 @@
         visibility: '0',
         _csrf: csrf3,
       });
-      checkFormResult(res3, '/org/create', 'create_organization');
+      await checkFormResult(res3, '/org/create', 'create_organization');
       return okOut({ name: args.name, created: true, url: res3.url });
     } catch (e) {
       return err('ui_failed', 'create_organization: ' + e.message);
