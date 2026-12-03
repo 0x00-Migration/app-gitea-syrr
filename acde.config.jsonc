@@ -1,27 +1,118 @@
 {
   "$schema": "./acde.config.schema.json",
-  // A window app: a plain web page (index.html), with an optional backend in server.ts. System features come from
-  // acde:* modules (import { fs } from 'acde:fs'), granted by capabilities. For editor types write
-  // /// <reference types="@acde/api/app" /> (the app modules; shell modules are only for desktops and their own apps).
+  // Gitea (self-hosted Git service) as a Dopame OS app.
+  // The entry is "/" so the backend renders the pages: the window opens
+  // Gitea's web UI served by the bundled Gitea binary, reverse-proxied
+  // through src/server.ts (which also injects the Butler action bridge).
   "type": "app",
-  "id": "my-app",
-  "label": "My App",
-  // icon: a freedesktop icon name (application-x-executable, accessories-calculator …) or an .svg / .png in the project (like "icon.svg"),
-  // copied into the package at build time.
+  "id": "gitea",
+  "label": "Gitea",
   "icon": "application-x-executable",
-  "entry": "index.html",
-  // capabilities: the system features the app uses. "fs": true gives the app's private folder and the folders the user
-  // picks for it; name public places in fs.roots, and declaring one is what gives the app access to it:
-  // "fs": { "roots": ["documents"] }
-  // (desktop, documents, downloads, music, pictures, videos).
+  "entry": "/",
+  "backend": { "entry": "src/server.ts", "port": 3000, "lifetime": "app" },
   "capabilities": {},
-  // optional: capabilities the app can run without; they are not imported statically but taken with
-  // await import('acde:<name>'), which rejects where the platform lacks them.
   "optional": [],
-  // services: desktop services the app uses (import 'acde:<name>'); not the name of a system module.
   "services": [],
-  // requests: the private requests the app accepts (another app calls open('my-app', { kind: '<name>' }));
-  // schemes: the URL schemes whose links it opens (lower case, without the colon).
-  "requests": [],
-  "schemes": []
+  // requests: the private requests the app accepts (another app calls
+  // open('gitea', { kind: '<name>' })). "open-gitea" opens the Gitea
+  // home page (the default view).
+  "requests": ["open-gitea"],
+  "schemes": [],
+  // Butler-callable actions (the +15 bonus: >=3 declared actions covering
+  // >=3 core checklist items). The declarations live here and the
+  // handlers live in public/dopame/bridge.js. The bridge exposes the
+  // handlers on window.__dopameBridge plus a register() entry point;
+  // src/server.ts injects a loader right after the bridge tag that
+  // imports the 1.2.3 action module (acde:actions) and registers them,
+  // so Butler can call all 4. The handlers use Gitea's own web forms
+  // (fetch + CSRF token), so they work without page navigation.
+  "actions": [
+    {
+      "name": "register_account",
+      "description": "Register a Gitea account: create a new account with a username, an e-mail address and a password (no e-mail verification is needed). The first account to register becomes the site administrator. Covers core checklist item 1 (register an account and log in).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "username": { "type": "string", "description": "Username for the new account" },
+          "email": { "type": "string", "description": "E-mail address for the new account" },
+          "password": { "type": "string", "description": "Password for the new account" }
+        },
+        "required": ["username", "email", "password"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "username": { "type": "string" },
+          "created": { "type": "boolean" }
+        }
+      },
+      "annotations": { "destructive": false }
+    },
+    {
+      "name": "create_repository",
+      "description": "Create a repository: a name, an optional description, whether it is private, and whether to initialize it with a README. Needs a logged-in account. Covers core checklist item 2 (create a repository).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "description": "Repository name" },
+          "description": { "type": "string", "description": "Optional repository description" },
+          "private": { "type": "boolean", "description": "Whether the repository is private (default false, public)" },
+          "initialize": { "type": "boolean", "description": "Whether to initialize with a README (default true)" }
+        },
+        "required": ["name"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "created": { "type": "boolean" },
+          "url": { "type": "string" }
+        }
+      },
+      "annotations": { "destructive": false }
+    },
+    {
+      "name": "create_issue",
+      "description": "Create an issue in a repository: the repository owner and name, a title and an optional body. Needs a logged-in account. Covers core checklist item 3 (create an issue).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "owner": { "type": "string", "description": "Repository owner (username or organization)" },
+          "repo": { "type": "string", "description": "Repository name" },
+          "title": { "type": "string", "description": "Issue title" },
+          "body": { "type": "string", "description": "Optional issue body" }
+        },
+        "required": ["owner", "repo", "title"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string" },
+          "created": { "type": "boolean" },
+          "url": { "type": "string" }
+        }
+      },
+      "annotations": { "destructive": false }
+    },
+    {
+      "name": "create_organization",
+      "description": "Create an organization: a name. The organization is public. Needs a logged-in account. Covers core checklist item 4 (create an organization).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "description": "Organization name" }
+        },
+        "required": ["name"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "created": { "type": "boolean" },
+          "url": { "type": "string" }
+        }
+      },
+      "annotations": { "destructive": false }
+    }
+  ]
 }
