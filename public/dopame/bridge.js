@@ -12,12 +12,13 @@
 // How the handlers work: Gitea's UI is server-rendered HTML (full-page
 // navigation), so a handler cannot drive the UI across a page load — its
 // JS context would be destroyed. Instead each handler performs the action
-// with fetch: it GETs the form page, takes the CSRF token (and, for
-// create_repository, the logged-in user's id) out of the HTML, then POSTs
-// the form. Same-origin fetch carries the login cookie, so the action runs
-// as the logged-in user. Every step returns a structured error naming
-// the failed step, so a Butler call never hangs and a failure is
-// diagnosable.
+// with fetch: it GETs the form page, takes the CSRF token if the page
+// carries one (Gitea 28.4.0 renders none, and a token-less POST works)
+// and, for create_repository, the logged-in user's id out of the HTML,
+// then POSTs the form. Same-origin fetch carries the login cookie, so
+// the action runs as the logged-in user. Every step returns a structured
+// error naming the failed step, so a Butler call never hangs and a
+// failure is diagnosable.
 //
 // Form field names are from Gitea 28.4.0's templates (go-gitea/gitea,
 // tag v28.4.0): user/auth/signup_inner.tmpl (user_name, email, password,
@@ -92,7 +93,10 @@
   }
 
   // Gitea's CSRF token: a hidden _csrf input in forms, and also a
-  // <meta name="_csrf"> on every page. Either one works for a POST.
+  // <meta name="_csrf"> on every page — on older versions. Gitea 28.4.0
+  // renders neither (verified: no _csrf anywhere on the signup/login
+  // pages), and a token-less POST works, so this returns null and the
+  // handlers omit _csrf from the POST in that case.
   function extractCsrf(html) {
     var v = extractHidden(html, '_csrf');
     if (v) return v;
@@ -144,8 +148,9 @@
     if (!v.ok) return v;
     try {
       var html = await getFormPage('/user/sign_up');
+      // 28.4.0 renders no _csrf; postForm drops a null _csrf, so the
+      // POST goes out token-less (verified to work).
       var csrf = extractCsrf(html);
-      if (!csrf) throw new Error('CSRF token not found on the signup page');
       var res = await postForm('/user/sign_up', {
         user_name: args.username,
         email: args.email,
@@ -166,7 +171,6 @@
     try {
       var html = await getFormPage('/repo/create');
       var csrf = extractCsrf(html);
-      if (!csrf) throw new Error('CSRF token not found on the create-repository page');
       var uid = extractHidden(html, 'uid');
       if (!uid) throw new Error('user id (uid) not found on the create-repository page');
       var fields = {
@@ -192,7 +196,6 @@
       var formPath = '/' + args.owner + '/' + args.repo + '/issues/new';
       var html2 = await getFormPage(formPath);
       var csrf2 = extractCsrf(html2);
-      if (!csrf2) throw new Error('CSRF token not found on the new-issue page');
       var res2 = await postForm(formPath, {
         title: args.title,
         content: args.body || '',
@@ -211,7 +214,6 @@
     try {
       var html3 = await getFormPage('/org/create');
       var csrf3 = extractCsrf(html3);
-      if (!csrf3) throw new Error('CSRF token not found on the create-organization page');
       var res3 = await postForm('/org/create', {
         org_name: args.name,
         visibility: '0',

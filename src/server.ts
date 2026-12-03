@@ -381,10 +381,22 @@ async function proxyToGitea(req: IncomingMessage, res: ServerResponse): Promise<
     res.end(JSON.stringify({ error: 'gitea unreachable', status: 'bad-gateway' }))
     return
   }
-  const outHeaders: Record<string, string> = {}
+  const outHeaders: Record<string, string | string[]> = {}
   upstream.headers.forEach((value, name) => {
-    if (!HOP_BY_HOP.has(name.toLowerCase())) outHeaders[name] = value
+    const lower = name.toLowerCase()
+    if (HOP_BY_HOP.has(lower)) return
+    // Set-Cookie is handled below; it must never be comma-joined.
+    if (lower === 'set-cookie') return
+    outHeaders[name] = value
   })
+  // Gitea's login/signup return several Set-Cookie headers (session,
+  // i_like_gitea, lang, redirect_to). Headers.forEach collapses repeated
+  // headers into one comma-joined string, which produces a single
+  // malformed Set-Cookie and the session cookie is never stored, so no
+  // login ever persists. getSetCookie() returns them as an array; Node
+  // sends an array value as separate header lines.
+  const setCookies = upstream.headers.getSetCookie()
+  if (setCookies.length > 0) outHeaders['set-cookie'] = setCookies
   const contentType = upstream.headers.get('content-type') || ''
   if (contentType.includes('text/html')) {
     // Buffer HTML so the bridge can be injected before </head>.
