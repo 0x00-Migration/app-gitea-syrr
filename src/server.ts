@@ -28,7 +28,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createSocket } from 'node:dgram'
-import { openSync, readSync, closeSync, readFileSync, existsSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs'
+import { openSync, readSync, closeSync, readFileSync, existsSync, mkdirSync, writeFileSync, chmodSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Readable } from 'node:stream'
@@ -36,10 +36,31 @@ import { gunzipSync } from 'node:zlib'
 import { randomBytes } from 'node:crypto'
 
 // --- package layout -------------------------------------------------------
-// The built package has backend/server.js next to web/ (web holds the files
-// copied from public/: bin/gitea.gz and dopame/bridge.js).
+// The built package has backend/ next to web/ (web holds the files copied
+// from public/: bin/gitea.gz and dopame/bridge.js). The backend entry sits
+// at backend/server.js on acdev 0.1.3 but at backend/src/server.js on
+// acdev 1.2.3, so the web directory is found by walking up from the
+// backend's own directory until a web/ directory exists, instead of
+// assuming a fixed depth. Both layouts keep working.
 const BACKEND_DIR = dirname(fileURLToPath(new URL(import.meta.url)))
-const PACKAGE_WEB_DIR = join(BACKEND_DIR, '..', 'web')
+function findPackageWebDir(start: string): string {
+  let dir = start
+  for (;;) {
+    const candidate = join(dir, 'web')
+    try {
+      if (statSync(candidate).isDirectory()) return candidate
+    } catch {
+      // no web/ here; keep walking up
+    }
+    const parent = dirname(dir)
+    if (parent === dir) break // reached the filesystem root
+    dir = parent
+  }
+  // No web/ found anywhere above: fall back to the old one-level-up path
+  // so a broken package fails the same way it did before (loudly, downstream).
+  return join(start, '..', 'web')
+}
+const PACKAGE_WEB_DIR = findPackageWebDir(BACKEND_DIR)
 const BINARY_GZ_PATH = join(PACKAGE_WEB_DIR, 'bin', 'gitea.gz')
 
 // The Butler action bridge (public/dopame/bridge.js), loaded at startup;
