@@ -111,8 +111,10 @@ register action is the exception (it creates the account).
 
 ## Verification (core checklist)
 
-All four items are done in the app's window (the Gitea web UI). The
-first account to register becomes the site administrator.
+The four core operations are verified through the Butler actions
+(database-checked), because the web UI is currently blocked by Dopame
+runtime limits — see "Known issues and limitations" below. The first
+account to register becomes the site administrator.
 
 1. **Register an account and log in.** Open the app, choose Register,
    create an account (username, e-mail, password). The account is
@@ -127,6 +129,20 @@ first account to register becomes the site administrator.
    The organization page lists the repository.
 
 ## Known issues and limitations
+
+- **Web UI login is blocked by three Dopame runtime limits (acdev
+  1.2.3, tested 2026-12-04).** (1) Form POST navigation is swallowed
+  by the webview: submitting the sign-in form sends no POST
+  /user/login to the backend, while fetch POSTs from the bridge arrive
+  normally. (2) The ES-module frontend bundle fails to load
+  ("libacde: module … is not a local file"), so every page shows a
+  "Frontend is not initialized" alert. (3) Document navigation drops
+  the login session: after navigating to /explore, the app is signed
+  out again. These are runtime issues, not Gitea issues, and cannot be
+  fixed in this repo; the four core operations are therefore verified
+  through the Butler actions (database-checked) rather than the web
+  UI. Whether the newer acdes 0.2.1 runtime in the 2026-12-03 ISO
+  fixes them is unverified — we had no KVM machine to boot the ISO.
 
 - **The `git` binary.** Gitea's documentation lists Git as a
   requirement: most repository operations use go-git (bundled), but
